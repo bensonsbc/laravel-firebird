@@ -825,7 +825,7 @@ class FirebirdGrammar extends Grammar
 
         $whereNotExists = implode(' and ', array_map(function ($set) use ($table) {
             $conditions = implode(' and ', array_map(
-                fn ($column) => $this->wrap('T.'.$column).' = '.$this->wrap('V.'.$column),
+                fn ($column) => $this->wrapAliased('T', $column).' = '.$this->wrapAliased('V', $column),
                 $set
             ));
 
@@ -836,7 +836,7 @@ class FirebirdGrammar extends Grammar
             'insert into %s (%s) select %s from (%s) V where %s',
             $table,
             $this->columnize($columns),
-            implode(', ', array_map(fn ($column) => $this->wrap('V.'.$column), $columns)),
+            implode(', ', array_map(fn ($column) => $this->wrapAliased('V', $column), $columns)),
             $sql,
             $whereNotExists
         );
@@ -859,7 +859,7 @@ class FirebirdGrammar extends Grammar
         $source = $this->compileUpsertSource($values, $columns);
 
         $on = (new Collection($uniqueBy))
-            ->map(fn ($column) => $this->wrap('S.'.$column).' = '.$this->wrap('T.'.$column))
+            ->map(fn ($column) => $this->wrapAliased('S', $column).' = '.$this->wrapAliased('T', $column))
             ->implode(' and ');
 
         $sql = "merge into {$table} T using ({$source}) S on {$on}";
@@ -867,7 +867,7 @@ class FirebirdGrammar extends Grammar
         if ($update) {
             $assignments = (new Collection($update))
                 ->map(fn ($value, $key) => is_int($key)
-                    ? $this->wrap($value).' = '.$this->wrap('S.'.$value)
+                    ? $this->wrap($value).' = '.$this->wrapAliased('S', $value)
                     : $this->wrap($key).' = '.$this->parameter($value)
                 )
                 ->implode(', ');
@@ -876,11 +876,26 @@ class FirebirdGrammar extends Grammar
         }
 
         $insertValues = implode(', ', array_map(
-            fn ($column) => $this->wrap('S.'.$column),
+            fn ($column) => $this->wrapAliased('S', $column),
             $columns
         ));
 
         return "{$sql} when not matched then insert ({$columnList}) values ({$insertValues})";
+    }
+
+    /**
+     * Wrap a column qualified by a statement-local alias (T, S, V...).
+     *
+     * wrap('S.column') would send the alias through wrapTable(), which adds the
+     * connection's table prefix and breaks the reference.
+     *
+     * @param  string  $alias
+     * @param  string  $column
+     * @return string
+     */
+    protected function wrapAliased($alias, $column)
+    {
+        return $this->wrapValue($alias).'.'.$this->wrap($column);
     }
 
     /**

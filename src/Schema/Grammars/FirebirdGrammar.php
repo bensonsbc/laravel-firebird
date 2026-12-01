@@ -325,9 +325,21 @@ class FirebirdGrammar extends Grammar
         return sprintf(
             'execute block as begin if (exists(select 1 from rdb$relations where rdb$relation_name = %s and rdb$relation_type = 0 and '
             .'(rdb$system_flag is null or rdb$system_flag = 0))) then execute statement %s; end',
-            $this->quoteString($this->normalizeObjectName($blueprint->getTable())),
+            $this->quoteString($this->normalizeObjectName($this->prefixedTable($blueprint))),
             $this->quoteString('drop table '.$this->wrapTable($blueprint))
         );
+    }
+
+    /**
+     * Get the blueprint's table name as the catalog stores it, with the
+     * connection's table prefix.
+     *
+     * @param  \Illuminate\Database\Schema\Blueprint  $blueprint
+     * @return string
+     */
+    protected function prefixedTable(Blueprint $blueprint)
+    {
+        return $this->connection->getTablePrefix().$blueprint->getTable();
     }
 
     /**
@@ -574,7 +586,7 @@ class FirebirdGrammar extends Grammar
         return sprintf(
             'update rdb$relation_fields set rdb$null_flag = %s where rdb$relation_name = %s and rdb$field_name = %s',
             $column->nullable ? 'null' : '1',
-            $this->quoteString($this->normalizeObjectName($blueprint->getTable())),
+            $this->quoteString($this->normalizeObjectName($this->prefixedTable($blueprint))),
             $this->quoteString($this->normalizeObjectName($column->name)),
         );
     }
