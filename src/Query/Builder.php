@@ -175,8 +175,11 @@ class Builder extends BaseBuilder
     {
         $this->applyBeforeQueryCallbacks();
 
-        $generators = $this->autoIncrementGeneratorsForTable($this->from);
-        $identityColumns = $this->identityColumnsForTable($this->from);
+        // The catalog stores the table with the connection's prefix.
+        $table = $this->connection->getTablePrefix().$this->from;
+
+        $generators = $this->autoIncrementGeneratorsForTable($table);
+        $identityColumns = $this->identityColumnsForTable($table);
 
         foreach ($this->grammar->compileTruncate($this) as $sql => $bindings) {
             $this->connection->statement($sql, $bindings);

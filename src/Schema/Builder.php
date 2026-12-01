@@ -57,14 +57,14 @@ class Builder extends BaseBuilder
             foreach ($this->getForeignKeys($table) as $foreignKey) {
                 $this->connection->statement(sprintf(
                     'ALTER TABLE %s DROP CONSTRAINT %s',
-                    $this->grammar->wrapTable($table),
+                    $this->grammar->wrap($table),
                     $this->grammar->wrap($foreignKey['name']),
                 ));
             }
         }
 
         foreach ($tables as $table) {
-            $this->connection->statement('DROP TABLE '.$this->grammar->wrapTable($table));
+            $this->connection->statement('DROP TABLE '.$this->grammar->wrap($table));
         }
 
         foreach (array_unique($generators) as $generator) {
@@ -90,7 +90,7 @@ class Builder extends BaseBuilder
         }
 
         foreach ($views as $view) {
-            $this->connection->statement('DROP VIEW '.$this->grammar->wrapTable($view));
+            $this->connection->statement('DROP VIEW '.$this->grammar->wrap($view));
         }
     }
 
