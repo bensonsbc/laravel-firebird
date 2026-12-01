@@ -41,13 +41,18 @@ class Builder extends BaseBuilder
 
         return $this->connection->transaction(function () use ($values) {
             // The keys are sorted above, so uniform batches compile one insert
-            // statement and reuse it for every row.
+            // statement and reuse it for every row. The signature also holds
+            // each value's placeholder: an Expression is embedded in the SQL and
+            // some values need a typed placeholder, so rows that differ there
+            // must not reuse another row's statement.
             $signature = null;
             $sql = null;
 
             foreach ($values as $record) {
-                if (($keys = array_keys($record)) !== $signature) {
-                    $signature = $keys;
+                $rowSignature = array_map(fn ($value) => $this->grammar->parameter($value), $record);
+
+                if ($rowSignature !== $signature) {
+                    $signature = $rowSignature;
                     $sql = $this->grammar->compileInsert($this, $record);
                 }
 
