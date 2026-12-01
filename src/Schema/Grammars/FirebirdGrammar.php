@@ -72,9 +72,12 @@ class FirebirdGrammar extends Grammar
      */
     public function compileTableExists($schema, $table)
     {
+        // A count instead of "select exists(...)": Firebird 2.5 has no BOOLEAN
+        // value in a select list. Persistent tables (0) and global temporary
+        // tables (4 and 5), which temporary() creates, both count.
         return sprintf(
-            'select exists (select 1 from rdb$relations where rdb$relation_name = %s and rdb$relation_type = 0 and '
-            .'(rdb$system_flag is null or rdb$system_flag = 0)) from rdb$database',
+            'select count(*) from rdb$relations where rdb$relation_name = %s and rdb$relation_type in (0, 4, 5) and '
+            .'(rdb$system_flag is null or rdb$system_flag = 0)',
             $this->quoteString($this->normalizeObjectName($table)),
         );
     }
@@ -133,7 +136,7 @@ class FirebirdGrammar extends Grammar
             .'f.rdb$field_precision as %s, '
             .'f.rdb$field_scale as %s, '
             .'coalesce(f.rdb$character_length, f.rdb$field_length) as %s, '
-            .'rf.rdb$null_flag as %s, '
+            .'coalesce(rf.rdb$null_flag, f.rdb$null_flag) as %s, '
             .'coalesce(rf.rdb$default_source, f.rdb$default_source) as %s, '
             .$identityType.' as %s, '
             .'rf.rdb$description as %s '
@@ -323,7 +326,7 @@ class FirebirdGrammar extends Grammar
     public function compileDropIfExists(Blueprint $blueprint, Fluent $command)
     {
         return sprintf(
-            'execute block as begin if (exists(select 1 from rdb$relations where rdb$relation_name = %s and rdb$relation_type = 0 and '
+            'execute block as begin if (exists(select 1 from rdb$relations where rdb$relation_name = %s and rdb$relation_type in (0, 4, 5) and '
             .'(rdb$system_flag is null or rdb$system_flag = 0))) then execute statement %s; end',
             $this->quoteString($this->normalizeObjectName($blueprint->getTable())),
             $this->quoteString('drop table '.$this->wrapTable($blueprint))
@@ -497,7 +500,23 @@ class FirebirdGrammar extends Grammar
         $column = $command->column;
         $table = $this->wrapTable($blueprint);
         $name = $this->wrap($column->name);
+
+        if ($column->type === 'enum') {
+            throw new \LogicException(
+                'Changing a column to an enum is not supported by this driver: Firebird cannot alter a column type '
+                .'together with its CHECK constraint. Change it to a string and add the CHECK constraint with a raw statement.'
+            );
+        }
+
         $type = $this->getType($column);
+
+        // Some types carry an inline DEFAULT (timestamp()->useCurrent()), which
+        // ALTER ... TYPE does not accept: apply it with SET DEFAULT instead.
+        $typeDefault = null;
+
+        if (preg_match('/^(.*?)\s+DEFAULT\s+(.+)$/is', $type, $matches)) {
+            [$type, $typeDefault] = [$matches[1], $matches[2]];
+        }
 
         $current = $this->currentColumnDefinition($blueprint, $column->name);
 
@@ -514,6 +533,8 @@ class FirebirdGrammar extends Grammar
                 $name,
                 $this->getDefaultValue($column->default),
             );
+        } elseif (! is_null($typeDefault)) {
+            $statements[] = sprintf('ALTER TABLE %s ALTER %s SET DEFAULT %s', $table, $name, $typeDefault);
         }
 
         if (is_null($current) || $current['nullable'] !== (bool) $column->nullable) {

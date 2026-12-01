@@ -95,7 +95,9 @@ class FirebirdConnection extends DatabaseConnection
      */
     public function supportsTimeZoneTypes(): bool
     {
-        return $this->isServerVersionAtLeast('4.0');
+        // Dialect 1 has neither TIME nor the WITH TIME ZONE types.
+        return (string) $this->getConfig('dialect') !== '1'
+            && $this->isServerVersionAtLeast('4.0');
     }
 
     /**
