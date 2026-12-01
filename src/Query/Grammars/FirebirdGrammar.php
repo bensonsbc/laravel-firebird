@@ -436,8 +436,10 @@ class FirebirdGrammar extends Grammar
     public function compileExists(Builder $query)
     {
         // FIRST applies only to the first branch of a union, so union queries
-        // must be wrapped in a derived table before limiting.
-        if ($query->unions) {
+        // must be wrapped in a derived table before limiting. So must queries
+        // with their own limit or offset: replacing them with FIRST 1 would
+        // ignore them (offset(10)->exists() on three rows must be false).
+        if ($this->existsNeedsDerivedTable($query)) {
             return sprintf(
                 'select first 1 1 as EXISTS_RESULT from (%s) FB_EXISTS',
                 $this->compileSelect($query)
@@ -452,6 +454,18 @@ class FirebirdGrammar extends Grammar
         $existsQuery->orders = null;
 
         return preg_replace('/^select\s+/i', 'select first 1 ', $this->compileSelect($existsQuery), 1);
+    }
+
+    /**
+     * Determine if an exists query must keep the original query inside a
+     * derived table (and therefore all of its bindings).
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return bool
+     */
+    public function existsNeedsDerivedTable(Builder $query)
+    {
+        return (bool) $query->unions || ! is_null($query->limit) || ! is_null($query->offset);
     }
 
     /**
