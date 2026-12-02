@@ -19,13 +19,44 @@ class ExistsLimitTest extends TestCase
         });
 
         DB::table('foo_exists')->insert([['id' => 1], ['id' => 2], ['id' => 3]]);
+
+        Schema::dropIfExists('foo_exists_child');
+        Schema::create('foo_exists_child', function (Blueprint $table) {
+            $table->integer('id');
+            $table->integer('parent_id');
+        });
+
+        DB::table('foo_exists_child')->insert([['id' => 10, 'parent_id' => 1], ['id' => 11, 'parent_id' => 2]]);
     }
 
     protected function tearDown(): void
     {
+        Schema::dropIfExists('foo_exists_child');
         Schema::dropIfExists('foo_exists');
 
         parent::tearDown();
+    }
+
+    #[Test]
+    public function it_honors_offset_and_limit_in_exists_with_a_join_and_no_select()
+    {
+        // Both tables have an "id" column: "select *" in the derived table
+        // would repeat it, which Firebird rejects.
+        $joined = fn () => DB::table('foo_exists')->join('foo_exists_child', 'foo_exists_child.parent_id', '=', 'foo_exists.id');
+
+        $this->assertTrue($joined()->limit(1)->exists());
+        $this->assertTrue($joined()->offset(1)->exists());
+        $this->assertFalse($joined()->offset(2)->exists());
+        $this->assertTrue($joined()->where('foo_exists_child.id', '>', 10)->orderBy('foo_exists.id')->limit(1)->exists());
+        $this->assertFalse($joined()->where('foo_exists_child.id', '>', 10)->offset(1)->exists());
+    }
+
+    #[Test]
+    public function it_keeps_select_bindings_out_of_a_limited_exists()
+    {
+        // The projection is replaced inside the derived table, so its bindings
+        // must not be sent.
+        $this->assertTrue(DB::table('foo_exists')->selectRaw('id + ? as next_id', [1])->where('id', '>', 1)->limit(1)->exists());
     }
 
     #[Test]
