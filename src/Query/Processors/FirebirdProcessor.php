@@ -94,7 +94,10 @@ class FirebirdProcessor extends Processor
         $fieldSubType = (int) ($column['field_sub_type'] ?? 0);
         $fieldScale = (int) ($column['field_scale'] ?? 0);
 
-        if (in_array($fieldType, [7, 8, 16]) && $fieldScale < 0) {
+        // Exact numerics are stored as integers (INT128 from Firebird 4); a
+        // scale or a NUMERIC/DECIMAL subtype (1/2, also for a zero scale such
+        // as DECIMAL(10,0)) tells them from plain integers.
+        if (in_array($fieldType, [7, 8, 16, 26]) && ($fieldScale < 0 || in_array($fieldSubType, [1, 2]))) {
             return $fieldSubType === 2 ? 'decimal' : 'numeric';
         }
 

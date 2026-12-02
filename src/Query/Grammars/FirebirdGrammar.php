@@ -583,15 +583,30 @@ class FirebirdGrammar extends Grammar
      */
     protected function whereTimeSeconds(Builder $query, $where)
     {
-        $column = $this->wrap($where['column']);
-        $condition = sprintf(
-            '((extract(hour from %s) * 3600) + (extract(minute from %s) * 60) + cast(extract(second from %s) as integer))',
-            $column,
-            $column,
-            $column
-        );
+        $value = $this->isExpression($where['value'])
+            ? $this->timeSecondsExpression($this->getValue($where['value']))
+            : $this->parameter($where['value']);
 
-        return $condition.' '.$where['operator'].' '.$this->parameter($where['value']);
+        return $this->timeSecondsExpression($this->wrap($where['column'])).' '.$where['operator'].' '.$value;
+    }
+
+    /**
+     * Get seconds since midnight for a time or timestamp expression.
+     *
+     * Fractional seconds are truncated, as PHP's floor() does on the bound
+     * value; a cast to integer would round 59.6 up to 60.
+     *
+     * @param  string  $expression
+     * @return string
+     */
+    protected function timeSecondsExpression($expression)
+    {
+        return sprintf(
+            '((extract(hour from %s) * 3600) + (extract(minute from %s) * 60) + cast(floor(extract(second from %s)) as integer))',
+            $expression,
+            $expression,
+            $expression
+        );
     }
 
     /**
@@ -603,15 +618,27 @@ class FirebirdGrammar extends Grammar
      */
     protected function whereDateNumber(Builder $query, $where)
     {
-        $column = $this->wrap($where['column']);
-        $condition = sprintf(
-            '((extract(year from %s) * 10000) + (extract(month from %s) * 100) + extract(day from %s))',
-            $column,
-            $column,
-            $column
-        );
+        $value = $this->isExpression($where['value'])
+            ? $this->dateNumberExpression($this->getValue($where['value']))
+            : $this->parameter($where['value']);
 
-        return $condition.' '.$where['operator'].' '.$this->parameter($where['value']);
+        return $this->dateNumberExpression($this->wrap($where['column'])).' '.$where['operator'].' '.$value;
+    }
+
+    /**
+     * Get a YYYYMMDD number for a date or timestamp expression.
+     *
+     * @param  string  $expression
+     * @return string
+     */
+    protected function dateNumberExpression($expression)
+    {
+        return sprintf(
+            '((extract(year from %s) * 10000) + (extract(month from %s) * 100) + extract(day from %s))',
+            $expression,
+            $expression,
+            $expression
+        );
     }
 
     /**
@@ -640,6 +667,12 @@ class FirebirdGrammar extends Grammar
             $column = $this->columnize($aggregate['columns']);
 
             return 'select floor(avg('.$column.' * 1.0000)) as aggregate';
+        }
+
+        // Dialect 1 has no delimited identifiers; the framework reads the alias
+        // case-insensitively there.
+        if ((string) $this->connection->getConfig('dialect') === '1') {
+            return parent::compileAggregate($query, $aggregate);
         }
 
         // Wrap `aggregate` in double quotes to ensure the resultset returns the
