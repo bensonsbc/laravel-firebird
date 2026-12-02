@@ -59,6 +59,9 @@ class DialectOneDateTimeTest extends TestCase
         DB::table('foo_d1_time')->insert(['id' => 1, 'momento' => '2026-11-16 10:30:45']);
 
         $this->assertSame(1, DB::table('foo_d1_time')->whereTime('momento', '2026-11-16 10:30:45')->count());
+        // An ISO 8601 value with a zone suffix keeps its time part too.
+        $this->assertSame(1, DB::table('foo_d1_time')->whereTime('momento', '2026-11-16T10:30:45Z')->count());
+        $this->assertSame(1, DB::table('foo_d1_time')->whereTime('momento', '2026-11-16T10:30:45+03:00')->count());
     }
 
     #[Test]

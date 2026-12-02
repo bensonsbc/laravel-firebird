@@ -143,6 +143,29 @@ class SchemaEdgeCasesTest extends TestCase
     }
 
     #[Test]
+    public function it_changes_the_nullability_of_text_and_double_columns()
+    {
+        // The introspection reports "blob" and "double" while the grammar
+        // writes "BLOB SUB_TYPE TEXT" and "DOUBLE PRECISION"; the mismatch
+        // emitted an ALTER TYPE that Firebird rejects for BLOB columns (-607).
+        Schema::create('foo_edge_change', function (Blueprint $table) {
+            $table->integer('id');
+            $table->text('notas');
+            $table->double('importe');
+        });
+
+        Schema::table('foo_edge_change', function (Blueprint $table) {
+            $table->text('notas')->nullable()->change();
+            $table->double('importe')->nullable()->change();
+        });
+
+        $columns = collect(Schema::getColumns('foo_edge_change'))->keyBy('name');
+
+        $this->assertTrue($columns['notas']['nullable']);
+        $this->assertTrue($columns['importe']['nullable']);
+    }
+
+    #[Test]
     public function it_reports_columns_of_a_not_null_domain_as_not_nullable()
     {
         $dialectOne = (string) DB::connection()->getConfig('dialect') === '1';

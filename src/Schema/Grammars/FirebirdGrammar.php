@@ -522,7 +522,7 @@ class FirebirdGrammar extends Grammar
 
         $statements = [];
 
-        if (is_null($current) || strcasecmp($current['type'], $type) !== 0) {
+        if (is_null($current) || ! $this->isSameColumnType($current['type'], $type)) {
             $statements[] = sprintf('ALTER TABLE %s ALTER %s TYPE %s', $table, $name, $type);
         }
 
@@ -542,6 +542,33 @@ class FirebirdGrammar extends Grammar
         }
 
         return $statements;
+    }
+
+    /**
+     * Determine if an introspected type matches a compiled column type.
+     *
+     * The introspection reports "double" and "blob" where the grammar writes
+     * "DOUBLE PRECISION" and "BLOB SUB_TYPE ...". Firebird cannot change the
+     * type of a BLOB column at all, so a BLOB to BLOB change is not emitted:
+     * without this, making a text column nullable failed with -607.
+     *
+     * @param  string  $current
+     * @param  string  $type
+     * @return bool
+     */
+    protected function isSameColumnType($current, $type)
+    {
+        $normalize = function ($value) {
+            $value = strtolower(preg_replace('/\s+/', ' ', trim($value)));
+
+            if (str_starts_with($value, 'blob')) {
+                return 'blob';
+            }
+
+            return $value === 'double precision' ? 'double' : $value;
+        };
+
+        return $normalize($current) === $normalize($type);
     }
 
     /**
