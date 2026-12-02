@@ -158,6 +158,7 @@ class TransactionFailureTest extends BaseTestCase
             "SQLSTATE[HY000]: General error: -913 deadlock update conflicts with concurrent update concurrent transaction number is 42",
             'SQLSTATE[HY000]: General error: -901 lock conflict on no wait transaction',
             'SQLSTATE[HY000]: General error: -901 lock time-out on wait transaction',
+            'SQLSTATE[HY000]: General error: -913 deadlock read conflicts with concurrent update',
         ] as $message) {
             $this->assertTrue($detect(new PDOException($message)), $message);
         }
