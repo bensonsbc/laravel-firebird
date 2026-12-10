@@ -92,11 +92,22 @@ class Builder extends BaseBuilder
 
         return $this->connection->transaction(function () use ($values) {
             $affected = 0;
+            $signature = null;
+            $sql = null;
 
             foreach ($values as $record) {
+                // Same statement reuse as insert(): rows compile once per
+                // signature of placeholders.
+                $rowSignature = array_map(fn ($value) => $this->grammar->parameter($value), $record);
+
+                if ($rowSignature !== $signature) {
+                    $signature = $rowSignature;
+                    $sql = $this->grammar->compileInsert($this, $record);
+                }
+
                 try {
                     $affected += $this->connection->affectingStatement(
-                        $this->grammar->compileInsert($this, $record),
+                        $sql,
                         $this->cleanBindings(array_values($record))
                     );
                 } catch (UniqueConstraintViolationException) {
