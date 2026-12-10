@@ -443,11 +443,14 @@ class FirebirdGrammar extends Grammar
             $innerQuery = $query;
 
             // A derived table rejects duplicate column names, which a join with
-            // "select *" produces. Project a constant instead, keeping the limit,
-            // offset and ordering; unions and DISTINCT need their real columns.
+            // "select *" produces. Project a constant instead, keeping the limit
+            // and offset; unions and DISTINCT need their real columns.
             if ($this->existsProjectsConstant($query)) {
                 $innerQuery = clone $query;
                 $innerQuery->columns = [new Expression('1 as EXISTS_RESULT')];
+                // Whether a row exists past the offset does not depend on the
+                // order, and an ORDER BY on a select alias would no longer resolve.
+                $innerQuery->orders = null;
             }
 
             return sprintf(
@@ -502,7 +505,7 @@ class FirebirdGrammar extends Grammar
             return ['select', 'order'];
         }
 
-        return $this->existsProjectsConstant($query) ? ['select'] : [];
+        return $this->existsProjectsConstant($query) ? ['select', 'order'] : [];
     }
 
     /**

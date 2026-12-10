@@ -76,4 +76,16 @@ class ExistsLimitTest extends TestCase
         $this->assertTrue(DB::table('foo_exists')->where('id', '>', 1)->orderBy('id')->offset(1)->exists());
         $this->assertFalse(DB::table('foo_exists')->where('id', '>', 1)->offset(2)->exists());
     }
+
+    #[Test]
+    public function it_checks_exists_with_an_offset_and_an_order_on_a_select_alias()
+    {
+        // The constant projection drops the select alias, so the order must
+        // not reach the derived table (it does not change the result).
+        $query = fn () => DB::table('foo_exists')->selectRaw('id + 1 as next_id')->orderBy('next_id');
+
+        $this->assertTrue($query()->offset(2)->exists());
+        $this->assertFalse($query()->offset(3)->exists());
+        $this->assertTrue(DB::table('foo_exists')->orderByRaw('case when '.DB::getQueryGrammar()->wrap('id').' = ? then 0 else 1 end', [3])->offset(1)->limit(1)->exists());
+    }
 }
