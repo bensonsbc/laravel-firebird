@@ -14,6 +14,9 @@ trait DiscoversAutoIncrementGenerators
      * procedure, a view...) is shared, and truncating or dropping this table
      * must not rewind or drop it.
      *
+     * Only trigger dependencies (type 2) on generators (type 14) count as the
+     * table's own: a stored procedure may share a trigger's name.
+     *
      * @param  string  $table
      * @return list<string>
      */
@@ -25,15 +28,17 @@ trait DiscoversAutoIncrementGenerators
             'select distinct trim(d.rdb$depended_on_name) as name '
             .'from rdb$triggers t '
             .'join rdb$dependencies d on d.rdb$dependent_name = t.rdb$trigger_name '
+            .'and d.rdb$dependent_type = 2 and d.rdb$depended_on_type = 14 '
             .'join rdb$generators g on g.rdb$generator_name = d.rdb$depended_on_name '
-            .'where trim(t.rdb$relation_name) = ? '
+            .'where t.rdb$relation_name = ? '
             .'and (t.rdb$system_flag is null or t.rdb$system_flag = 0) '
             .'and not exists ('
             .'select 1 from rdb$dependencies d2 '
             .'left join rdb$triggers t2 on t2.rdb$trigger_name = d2.rdb$dependent_name '
+            .'and d2.rdb$dependent_type = 2 '
             .'where d2.rdb$depended_on_name = d.rdb$depended_on_name '
             .'and d2.rdb$depended_on_type = d.rdb$depended_on_type '
-            .'and (t2.rdb$relation_name is null or trim(t2.rdb$relation_name) <> ?)'
+            .'and (t2.rdb$relation_name is null or t2.rdb$relation_name <> ?)'
             .')',
             [$table, $table]
         );
@@ -60,7 +65,7 @@ trait DiscoversAutoIncrementGenerators
         $columns = $this->connection->select(
             'select trim(rdb$field_name) as name '
             .'from rdb$relation_fields '
-            .'where trim(rdb$relation_name) = ? '
+            .'where rdb$relation_name = ? '
             .'and rdb$identity_type is not null',
             [$this->normalizeObjectName($table)]
         );
