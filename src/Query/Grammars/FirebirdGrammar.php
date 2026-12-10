@@ -436,11 +436,26 @@ class FirebirdGrammar extends Grammar
     public function compileExists(Builder $query)
     {
         // FIRST applies only to the first branch of a union, so union queries
-        // must be wrapped in a derived table before limiting.
-        if ($query->unions) {
+        // must be wrapped in a derived table before limiting. So must queries
+        // with their own limit or offset: replacing them with FIRST 1 would
+        // ignore them (offset(10)->exists() on three rows must be false).
+        if ($this->existsNeedsDerivedTable($query)) {
+            $innerQuery = $query;
+
+            // A derived table rejects duplicate column names, which a join with
+            // "select *" produces. Project a constant instead, keeping the limit
+            // and offset; unions and DISTINCT need their real columns.
+            if ($this->existsProjectsConstant($query)) {
+                $innerQuery = clone $query;
+                $innerQuery->columns = [new Expression('1 as EXISTS_RESULT')];
+                // Whether a row exists past the offset does not depend on the
+                // order, and an ORDER BY on a select alias would no longer resolve.
+                $innerQuery->orders = null;
+            }
+
             return sprintf(
                 'select first 1 1 as EXISTS_RESULT from (%s) FB_EXISTS',
-                $this->compileSelect($query)
+                $this->compileSelect($innerQuery)
             );
         }
 
@@ -452,6 +467,45 @@ class FirebirdGrammar extends Grammar
         $existsQuery->orders = null;
 
         return preg_replace('/^select\s+/i', 'select first 1 ', $this->compileSelect($existsQuery), 1);
+    }
+
+    /**
+     * Determine if an exists query must keep the original query inside a
+     * derived table (and therefore all of its bindings).
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return bool
+     */
+    public function existsNeedsDerivedTable(Builder $query)
+    {
+        return (bool) $query->unions || ! is_null($query->limit) || ! is_null($query->offset);
+    }
+
+    /**
+     * Determine if a limited exists query replaces its projection with a
+     * constant inside the derived table.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return bool
+     */
+    protected function existsProjectsConstant(Builder $query)
+    {
+        return ! $query->unions && ! $query->distinct;
+    }
+
+    /**
+     * Get the binding groups that compileExists() leaves out of the SQL.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return list<string>
+     */
+    public function existsRemovedBindings(Builder $query)
+    {
+        if (! $this->existsNeedsDerivedTable($query)) {
+            return ['select', 'order'];
+        }
+
+        return $this->existsProjectsConstant($query) ? ['select', 'order'] : [];
     }
 
     /**

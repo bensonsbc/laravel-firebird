@@ -300,8 +300,16 @@ class Builder extends BaseBuilder
     {
         $this->applyBeforeQueryCallbacks();
 
+        // The grammar may replace the projection and drop the ordering; send
+        // only the bindings of the SQL it actually compiles.
+        $removed = $this->grammar->existsRemovedBindings($this);
+
+        $bindings = $removed === []
+            ? $this->getBindings()
+            : $this->cloneWithoutBindings($removed)->getBindings();
+
         $results = $this->connection->select(
-            $this->grammar->compileExists($this), $this->getBindings(), ! $this->useWritePdo
+            $this->grammar->compileExists($this), $bindings, ! $this->useWritePdo
         );
 
         if (! isset($results[0])) {
