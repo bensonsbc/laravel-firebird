@@ -121,6 +121,12 @@ class FirebirdGrammar extends Grammar
             return $this->normalizeIdentifier($value);
         }
 
+        // An alias the caller already quoted (select('name as "Name"')) is
+        // kept as is instead of being quoted a second time.
+        if ($this->isAlreadyQuoted($value)) {
+            return $value;
+        }
+
         return $this->quoteIdentifier($value);
     }
 
