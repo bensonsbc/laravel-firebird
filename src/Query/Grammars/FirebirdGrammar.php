@@ -428,6 +428,124 @@ class FirebirdGrammar extends Grammar
     }
 
     /**
+     * Compile a single having clause.
+     *
+     * The query builder tags bitwise havings as "Bitwise", which the base
+     * grammar does not dispatch (the Postgres grammar handles it the same way).
+     *
+     * @param  array  $having
+     * @return string
+     */
+    protected function compileHaving(array $having)
+    {
+        if ($having['type'] === 'Bitwise') {
+            return $this->compileHavingBit($having);
+        }
+
+        return parent::compileHaving($having);
+    }
+
+    /**
+     * Compile a bitwise operator where clause.
+     *
+     * Firebird has no infix bitwise operators; it provides BIN_AND, BIN_OR,
+     * BIN_XOR, BIN_SHL and BIN_SHR instead. Like the other grammars, the
+     * condition holds when the result is not zero.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $where
+     * @return string
+     */
+    protected function whereBitwise(Builder $query, $where)
+    {
+        return $this->compileBitwiseCondition($where['column'], $where['operator'], $where['value']);
+    }
+
+    /**
+     * Compile a having clause involving a bitwise operator.
+     *
+     * @param  array  $having
+     * @return string
+     */
+    protected function compileHavingBit($having)
+    {
+        return $this->compileBitwiseCondition($having['column'], $having['operator'], $having['value']);
+    }
+
+    /**
+     * Compile a bitwise condition with Firebird's BIN_* functions.
+     *
+     * @param  mixed  $column
+     * @param  string  $operator
+     * @param  mixed  $value
+     * @return string
+     */
+    protected function compileBitwiseCondition($column, $operator, $value)
+    {
+        $column = $this->wrap($column);
+        $parameter = $this->bitwiseParameter($value);
+
+        $expression = match (strtolower($operator)) {
+            '&' => "bin_and({$column}, {$parameter})",
+            '|' => "bin_or({$column}, {$parameter})",
+            '^' => "bin_xor({$column}, {$parameter})",
+            '<<' => "bin_shl({$column}, {$parameter})",
+            '>>' => "bin_shr({$column}, {$parameter})",
+            '&~' => "bin_and({$column}, bin_not({$parameter}))",
+            default => throw new RuntimeException("Firebird does not support the [{$operator}] bitwise operator."),
+        };
+
+        return $expression.' <> 0';
+    }
+
+    /**
+     * Get the parameter of a bitwise function, typed so Firebird can prepare it.
+     *
+     * @param  mixed  $value
+     * @return string
+     */
+    protected function bitwiseParameter($value)
+    {
+        if ($this->isExpression($value)) {
+            return $this->getValue($value);
+        }
+
+        // Dialect 1 has no BIGINT.
+        return (string) $this->connection->getConfig('dialect') === '1'
+            ? 'cast(? as integer)'
+            : 'cast(? as bigint)';
+    }
+
+    /**
+     * Compile a where row values condition.
+     *
+     * Firebird has no row value constructors, so equality is expanded into
+     * one comparison per column. Ordering comparisons would need to repeat
+     * the bindings and are rejected with a clear error.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  array  $where
+     * @return string
+     */
+    protected function whereRowValues(Builder $query, $where)
+    {
+        $operator = $where['operator'];
+
+        if (! in_array($operator, ['=', '<>', '!='], true)) {
+            throw new RuntimeException("Firebird does not support row value comparisons with the [{$operator}] operator.");
+        }
+
+        $comparisons = [];
+
+        foreach (array_values($where['columns']) as $index => $column) {
+            $comparisons[] = $this->wrap($column).' '.($operator === '=' ? '=' : '<>').' '
+                .$this->parameter(array_values($where['values'])[$index]);
+        }
+
+        return '('.implode($operator === '=' ? ' and ' : ' or ', $comparisons).')';
+    }
+
+    /**
      * Compile an exists statement into SQL.
      *
      * @param  \Illuminate\Database\Query\Builder  $query
