@@ -748,6 +748,68 @@ class FirebirdGrammar extends Grammar
     }
 
     /**
+     * Compile an update statement without joins into SQL.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  string  $table
+     * @param  string  $columns
+     * @param  string  $where
+     * @return string
+     */
+    protected function compileUpdateWithoutJoins(Builder $query, $table, $columns, $where)
+    {
+        return trim("update {$table} set {$columns} {$where} ".$this->compileMutationOrderAndRows($query));
+    }
+
+    /**
+     * Compile a delete statement without joins into SQL.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @param  string  $table
+     * @param  string  $where
+     * @return string
+     */
+    protected function compileDeleteWithoutJoins(Builder $query, $table, $where)
+    {
+        return trim("delete from {$table} {$where} ".$this->compileMutationOrderAndRows($query));
+    }
+
+    /**
+     * Compile the ORDER BY and ROWS clauses of an update or delete statement.
+     *
+     * Firebird accepts both in UPDATE and DELETE, so orderBy()->limit(n)
+     * affects n rows instead of every matching row (Laravel's own
+     * updateOrInsert() relies on limit(1)->update()). The order bindings are
+     * already part of the update and delete bindings.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     * @return string
+     */
+    protected function compileMutationOrderAndRows(Builder $query)
+    {
+        $sql = [];
+
+        if (! empty($query->orders)) {
+            $sql[] = $this->compileOrders($query, $query->orders);
+        }
+
+        if (! is_null($query->limit) || ! empty($query->offset)) {
+            $offset = max(0, (int) $query->offset);
+
+            if (is_null($query->limit)) {
+                // ROWS has no open end; dialect 1 only takes 32-bit integers.
+                $sql[] = 'rows '.($offset + 1).' to '.((string) $this->connection->getConfig('dialect') === '1' ? 2147483647 : PHP_INT_MAX);
+            } elseif ($offset === 0) {
+                $sql[] = 'rows '.max(0, (int) $query->limit);
+            } else {
+                $sql[] = 'rows '.($offset + 1).' to '.($offset + max(0, (int) $query->limit));
+            }
+        }
+
+        return implode(' ', $sql);
+    }
+
+    /**
      * Compile the subquery that locates joined mutation target records.
      *
      * @param  \Illuminate\Database\Query\Builder  $query
@@ -760,11 +822,12 @@ class FirebirdGrammar extends Grammar
         $where = $this->compileWheres($query);
 
         return trim(sprintf(
-            'select %s from %s %s %s',
+            'select %s from %s %s %s %s',
             $this->wrapTable($this->joinedMutationTargetQualifier($query)).'.RDB$DB_KEY',
             $table,
             $joins,
-            $where
+            $where,
+            $this->compileMutationOrderAndRows($query)
         ));
     }
 
