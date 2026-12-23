@@ -32,7 +32,71 @@ class FirebirdConnector extends Connector implements ConnectorInterface
         };
         $connection->setAttribute(PDO::ATTR_CASE, $case);
 
+        $this->bindInt128($connection, $config);
+
         return $connection;
+    }
+
+    /**
+     * Make INT128 results readable by pdo_firebird (Firebird 4+, dialect 3).
+     *
+     * Firebird 4 and 5 return `sum()` over a BIGINT or a DECIMAL/NUMERIC of 10
+     * digits or more as INT128, which pdo_firebird cannot fetch (-204 Data type
+     * unknown). `SET BIND OF INT128 TO ...` asks the server to send it as another
+     * type for this connection: VARCHAR keeps the exact value. Those queries
+     * always failed before, so nothing that worked changes. Set `bind_int128` to
+     * `false` to skip it, or to another target (`legacy`, `native`, `bigint`,
+     * `double precision`, `varchar(n)`).
+     *
+     * @param  \PDO  $connection
+     * @param  array  $config
+     * @return void
+     */
+    protected function bindInt128($connection, array $config): void
+    {
+        $target = $config['bind_int128'] ?? 'varchar(50)';
+
+        if (in_array($target, [false, null], true)
+            || in_array(strtolower(trim((string) $target)), ['', '0', 'false', 'off', 'no'], true)) {
+            return;
+        }
+
+        // Dialect 1 has no INT128.
+        if ((string) ($config['dialect'] ?? '') === '1') {
+            return;
+        }
+
+        $target = strtolower(trim((string) $target));
+
+        if (! preg_match('/^(legacy|native|bigint|double precision|varchar\(\d{1,4}\))$/', $target)) {
+            throw new InvalidArgumentException(
+                "Firebird connection option [bind_int128] has an unsupported value [{$target}]."
+            );
+        }
+
+        $version = (string) ($config['server_version'] ?? '');
+
+        if ($version === '') {
+            try {
+                $raw = (string) $connection->getAttribute(PDO::ATTR_SERVER_VERSION);
+            } catch (\Throwable) {
+                // A connection that cannot report its version is left alone.
+                return;
+            }
+
+            $version = preg_match('/\w+-V(\d+\.\d+\.\d+)/', $raw, $match) ? $match[1] : $raw;
+        }
+
+        // The statement does not exist before Firebird 4.
+        if (version_compare($version, '4.0', '<')) {
+            return;
+        }
+
+        try {
+            $connection->exec("set bind of int128 to {$target}");
+        } catch (\PDOException) {
+            // A server that rejects it keeps working as before.
+        }
     }
 
     /**
